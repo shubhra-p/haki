@@ -11,6 +11,7 @@ import '../../core/theme/spacing.dart';
 import '../../core/theme/elevation.dart';
 import '../../core/providers/providers.dart';
 import '../../models/models.dart';
+import '../../services/tts/tts.dart';
 import '../../shared/widgets.dart';
 
 // STUDY HOME SCREEN
@@ -577,6 +578,10 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
     final container = _container;
     if (container == null) return;
 
+    try {
+      container.read(ttsServiceProvider).stop().catchError((_) {});
+    } catch (_) {}
+
     final sessionId = _currentSessionId;
     final totalCount = _sessionRatings.length;
     final correctCount =
@@ -794,6 +799,9 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
           await ref.read(deckDaoProvider).updateLastStudied(widget.deckId);
         } catch (_) {}
       }
+
+      // Stop any ongoing speech before advancing to the next card
+      ref.read(ttsServiceProvider).stop().catchError((_) {});
 
       // Update state
       if (mounted) {
@@ -1276,6 +1284,7 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
                                           child: _buildCardBack(
                                             currentCard,
                                             auraColor,
+                                            deck: deckAsync.valueOrNull,
                                             showReadingOnBack:
                                                 !showReadingOnFront,
                                             isRevision: widget.isRevision,
@@ -1284,6 +1293,7 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
                                       : _buildCardFront(
                                           currentCard,
                                           auraColor,
+                                          deck: deckAsync.valueOrNull,
                                           showReading: showReadingOnFront,
                                           isRevision: widget.isRevision,
                                         ),
@@ -1497,23 +1507,44 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
     );
   }
 
-  Widget _buildSpeakerButton(FlashCard card) {
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.lightImpact();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Playing pronunciation for "${card.word}"'),
-            duration: const Duration(seconds: 1),
-          ),
+  Future<void> _speakCard(FlashCard card, Deck? deck) async {
+    HapticFeedback.lightImpact();
+    final result = await ref.read(ttsServiceProvider).speakCard(
+          card,
+          deck: deck,
         );
-      },
-      child: Container(
+    if (!result.success && mounted && result.errorMessage != null) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.errorMessage!),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Widget _buildSpeakerButton(FlashCard card, Deck? deck) {
+    final ttsState = ref.watch(ttsStateProvider).valueOrNull ?? TtsState.idle;
+    final isSpeaking = ttsState == TtsState.speaking;
+
+    return GestureDetector(
+      onTap: () => _speakCard(card, deck),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
         width: 58,
         height: 58,
         decoration: BoxDecoration(
-          color: HakiColors.primary.withValues(alpha: 0.06),
+          color: isSpeaking
+              ? HakiColors.primary.withValues(alpha: 0.16)
+              : HakiColors.primary.withValues(alpha: 0.06),
           shape: BoxShape.circle,
+          border: isSpeaking
+              ? Border.all(
+                  color: HakiColors.primary.withValues(alpha: 0.45),
+                  width: 1.5,
+                )
+              : null,
         ),
         child: Icon(
           Icons.volume_up_rounded,
@@ -1527,6 +1558,7 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
   Widget _buildCardFront(
     FlashCard card,
     Color? auraColor, {
+    Deck? deck,
     bool showReading = true,
     bool isRevision = false,
   }) {
@@ -1582,7 +1614,7 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         // Speaker button
-                        _buildSpeakerButton(card),
+                        _buildSpeakerButton(card, deck),
                         const SizedBox(height: 20),
                         // Word
                         Text(
@@ -1682,6 +1714,7 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
   Widget _buildCardBack(
     FlashCard card,
     Color? auraColor, {
+    Deck? deck,
     bool showReadingOnBack = false,
     bool isRevision = false,
   }) {
@@ -1744,7 +1777,7 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         // Speaker button moved to back in revise mode
-                        _buildSpeakerButton(card),
+                        _buildSpeakerButton(card, deck),
                         const SizedBox(height: 16),
                         // Target language word
                         Text(

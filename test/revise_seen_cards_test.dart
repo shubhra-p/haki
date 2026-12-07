@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,47 @@ import 'package:haki/features/deck_detail/deck_detail_screen.dart';
 import 'package:haki/features/deck_library/deck_library_screen.dart';
 import 'package:haki/features/study/study_screen.dart';
 import 'package:haki/models/models.dart';
+import 'package:haki/services/tts/tts.dart';
+
+class FakeTtsEngine implements TtsEngine {
+  final List<TtsRequest> spokenRequests = [];
+  TtsSpeakResult nextResult = const TtsSpeakResult.ok();
+  final StreamController<TtsState> _stateController =
+      StreamController<TtsState>.broadcast();
+
+  @override
+  String get engineId => 'fake_tts';
+
+  @override
+  String get displayName => 'Fake TTS';
+
+  @override
+  Stream<TtsState> get stateStream => _stateController.stream;
+
+  @override
+  Future<TtsSpeakResult> speak(TtsRequest request) async {
+    spokenRequests.add(request);
+    if (nextResult.success) {
+      _stateController.add(TtsState.speaking);
+    }
+    return nextResult;
+  }
+
+  @override
+  Future<void> stop() async {
+    if (!_stateController.isClosed) {
+      _stateController.add(TtsState.idle);
+    }
+  }
+
+  @override
+  Future<bool> isLanguageAvailable(String languageTag) async => true;
+
+  @override
+  Future<void> dispose() async {
+    await _stateController.close();
+  }
+}
 
 class FakeCardDao implements CardDao {
   final List<FlashCard> cards;
@@ -361,6 +403,7 @@ void main() {
       final fakeCardDao = FakeCardDao(seenCards: [seenCard]);
       final fakeDeckDao = FakeDeckDao(deck);
       final fakeReviewDao = FakeReviewDao();
+      final fakeTtsEngine = FakeTtsEngine();
 
       await tester.pumpWidget(
         ProviderScope(
@@ -371,6 +414,7 @@ void main() {
             cardDaoProvider.overrideWithValue(fakeCardDao),
             deckDaoProvider.overrideWithValue(fakeDeckDao),
             reviewDaoProvider.overrideWithValue(fakeReviewDao),
+            ttsEngineProvider.overrideWithValue(fakeTtsEngine),
           ],
           child: const MaterialApp(
             home: StudySessionScreen(
@@ -408,11 +452,22 @@ void main() {
       expect(find.byIcon(Icons.volume_up_rounded), findsOneWidget);
       expect(find.text('promise'), findsNothing);
 
-      // Tapping speaker button on back plays pronunciation snackbar without flipping card
+      // Tapping speaker button on back triggers real TTS synthesis without flipping card
       await tester.tap(find.byIcon(Icons.volume_up_rounded));
       await tester.pump();
-      expect(find.text('Playing pronunciation for "約束"'), findsOneWidget);
+      expect(fakeTtsEngine.spokenRequests, hasLength(1));
+      expect(fakeTtsEngine.spokenRequests.single.text, equals('約束'));
+      expect(fakeTtsEngine.spokenRequests.single.languageTag, equals('ja-JP'));
       expect(find.text('約束'), findsOneWidget);
+
+      // Failure result surfaces helpful feedback snackbar
+      fakeTtsEngine.nextResult = const TtsSpeakResult.failure(
+        TtsErrorCode.languageMissingData,
+        'Voice data missing',
+      );
+      await tester.tap(find.byIcon(Icons.volume_up_rounded));
+      await tester.pump();
+      expect(find.text('Voice data missing'), findsOneWidget);
     });
 
     testWidgets(
