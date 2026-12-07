@@ -927,7 +927,11 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
                   onPressed: () {
                     final router = GoRouter.of(context);
                     _finalizeSession();
-                    router.pop();
+                    if (router.canPop()) {
+                      router.pop();
+                    } else {
+                      router.go('/decks');
+                    }
                   },
                   child: const Text('Back to Decks'),
                 ),
@@ -1084,7 +1088,11 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
                       onPressed: () {
                         final router = GoRouter.of(context);
                         _finalizeSession();
-                        router.pop();
+                        if (router.canPop()) {
+                          router.pop();
+                        } else {
+                          router.go('/decks');
+                        }
                       },
                     ),
                   ],

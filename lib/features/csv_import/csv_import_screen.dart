@@ -436,8 +436,14 @@ class _CsvImportScreenState extends ConsumerState<CsvImportScreen> {
         actions: [
           TextButton(
             onPressed: () {
+              final router = GoRouter.of(context);
               Navigator.of(ctx).pop();
-              context.go('/decks/$deckId');
+              if (widget.existingDeckId != null && router.canPop()) {
+                router.pop();
+              } else {
+                router.go('/decks');
+                router.push('/decks/$deckId');
+              }
             },
             child: Text(
               'View Deck',
@@ -454,8 +460,15 @@ class _CsvImportScreenState extends ConsumerState<CsvImportScreen> {
               shape: RoundedRectangleBorder(borderRadius: HakiRadius.fullAll),
             ),
             onPressed: () {
+              final router = GoRouter.of(context);
               Navigator.of(ctx).pop();
-              context.go('/study/$deckId');
+              if (widget.existingDeckId != null) {
+                router.pushReplacement('/study/$deckId');
+              } else {
+                router.go('/decks');
+                router.push('/decks/$deckId');
+                router.push('/study/$deckId');
+              }
             },
             child: const Text('Study Now'),
           ),

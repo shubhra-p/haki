@@ -4,7 +4,7 @@ import 'tts_engine.dart';
 import 'tts_language_resolver.dart';
 
 /// High-level Text-to-Speech coordinator for Haki.
-///
+
 /// Decouples UI widgets from concrete speech synthesis implementations so
 /// providers such as Cloud TTS can be swapped in via [TtsEngine] without
 /// modifying feature screens.

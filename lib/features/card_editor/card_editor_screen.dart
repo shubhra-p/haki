@@ -250,7 +250,11 @@ class _CardEditorScreenState extends ConsumerState<CardEditorScreen> {
             ),
           ),
         );
-        context.pop();
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/decks/${widget.deckId}');
+        }
       }
     } catch (e) {
       if (mounted) {

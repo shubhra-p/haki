@@ -16,7 +16,6 @@ enum TtsErrorCode {
 }
 
 /// Immutable request payload passed to any [TtsEngine] implementation
-/// (Android native TTS, future cloud TTS providers, etc.).
 class TtsRequest {
   final String text;
   final String? languageTag;
@@ -56,9 +55,8 @@ class TtsSpeakResult {
 }
 
 /// Modular abstraction for Text-to-Speech providers.
-///
-/// Implement this interface to plug in additional engines (e.g., Google Cloud TTS,
-/// Azure Neural TTS, ElevenLabs, OpenAI Audio) without changing UI or state callers.
+/// For future extension
+/// Implement this interface to plug in additional engines like cloud neural tts
 abstract interface class TtsEngine {
   /// Stable identifier for this engine (e.g., `'android_native'`, `'cloud_tts'`).
   String get engineId;

@@ -85,7 +85,7 @@ class TtsLanguageResolver {
   };
 
   /// Determines the BCP-47 tag for [text] given optional [deck] metadata.
-  ///
+
   /// Uses Unicode script detection first for non-Latin writing systems, then
   /// resolves from [Deck.sourceLanguage], [Deck.targetLanguage], and [Deck.name].
   String? resolveLanguageTag(String text, {Deck? deck}) {
