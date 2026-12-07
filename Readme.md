@@ -40,7 +40,8 @@ Most flashcard tools are clunky, stuck in 2005 aesthetics, demand cloud accounts
 
 **Haki** reimagines language acquisition from the ground up:
 - **Instant Ingestion:** Import hundreds of cards from CSV files in seconds with smart header detection and duplicate resolution.
-- **Sensory Study Experience:** Physical 3D card flips with real-world drag physics, directional aura glows, and tactile SM-2 grading.
+- **Sensory Study Experience:** Physical 3D card flips with real-world drag physics, directional aura glows, native TTS pronunciation, and tactile SM-2 grading.
+- **Active Recall Revision:** Randomized source-to-target revision mode flips cards to prompt with meaning first, hiding target words and audio until revealed.
 - **Language-First Design:** Full support for non-Latin scripts (Japanese Kanji, Kana, Cyrillic, Chinese, Arabic) and reading placement toggles for character recognition.
 - **100% Offline & Private:** Built on SQLite (`Drift`). Your cards, study streaks, and learning statistics never leave your device.
 
@@ -85,9 +86,14 @@ The latest pre-built production version of **Haki** is available in the **[Relea
 - **Front vs. Back Readings:** Choose whether pronunciation and transliteration appear on the front or are hidden until you flip the card.
 - Easily toggle reading placement per-deck or on-the-fly directly inside the study session header.
 
-### Randomized Revision Mode
-- Want to warm up or drill cards before a test without affecting your spaced repetition schedule?
-- Practice all seen cards in randomized order at any time without resetting or shifting your SM-2 due dates.
+### Source-to-Target Randomized Revision Mode
+- Drill cards you have already studied in randomized order for stronger active recall.
+- **Flipped Recall Direction:** Card fronts display **only** the source language meaning, while the back reveals the target word, pronunciation, transliteration, and audio button.
+
+### Built-in Pronunciation (Modular Text-to-Speech)
+- **Zero-Cost Offline Audio:** Powered by Android's native `TextToSpeech` engine via a lightweight platform channel—no API keys or network required.
+- **Smart Language Detection:** Automatically detects non-Latin scripts (Japanese, Korean, Mandarin, Hindi, Arabic, Cyrillic) and resolves deck language metadata to pick the right voice locale.
+- **Extensible Provider Design:** Built behind a clean `TtsEngine` abstraction (`TtsService`), making it easy to plug in Cloud TTS providers later without rewriting UI screens.
 
 ### Local Memory Health & Retention Engine
 - **14-Day Momentum Calendar:** Track daily study volume and active retention streaks.
@@ -171,19 +177,23 @@ lib/
 │   ├── card_editor/       # Fast "Save & Add Another" card creation
 │   └── insights/          # 14-day momentum streak, memory retention grid & forgetting curve
 ├── models/                # Strongly-typed domain models (Deck, FlashCard, ReviewEvent)
-└── services/              # Pure business logic: CsvParser, SpacedRepetitionScheduler, Analytics
+└── services/
+    ├── tts/               # Modular TTS abstraction (TtsEngine, TtsService, AndroidNativeTtsEngine, TtsLanguageResolver)
+    └── ...                # CsvParser, SpacedRepetitionScheduler, AnalyticsCalculator
 ```
 
 | Component | Technology | Version | Purpose |
 |---|---|---|---|
 | **Framework** | Flutter SDK | `>=3.2.0 <4.0.0` | Cross-platform reactive client |
-| **State Management** | `flutter_riverpod` | `^2.5.1` | Reactive dependency injection & stream providers |
-| **Local Database** | `drift` + `sqlite3_flutter_libs` | `^2.16.0` | High-performance reactive SQLite ORM |
-| **Routing** | `go_router` | `^14.2.0` | Declarative deep-linking & shell tabs |
-| **Typography** | `google_fonts` | `^6.2.1` | Plus Jakarta Sans & Space Grotesk |
-| **Charts** | `fl_chart` | `^0.68.0` | Ebbinghaus forgetting curve visualization |
-| **CSV Engine** | `csv` + `file_picker` | `^6.0.0` / `^8.0.3` | RFC 4180 parsing with multi-encoding support |
-| **Code Generation** | `build_runner` + `drift_dev` | `^2.4.9` / `^2.16.0` | Type-safe database companion generation |
+| **State Management** | `flutter_riverpod` | `^2.6.1` | Reactive dependency injection & stream providers |
+| **Local Database** | `drift` + `sqlite3_flutter_libs` | `^2.31.0` / `^0.5.42` | High-performance reactive SQLite ORM |
+| **Routing** | `go_router` | `^18.1.2` | Declarative deep-linking & shell tabs |
+| **Typography** | `google_fonts` | `^9.0.0` | Plus Jakarta Sans & Space Grotesk |
+| **Charts** | `fl_chart` | `^1.3.0` | Ebbinghaus forgetting curve visualization |
+| **CSV Engine** | `csv` + `file_picker` | `^8.0.0` / `^13.3.0` | RFC 4180 parsing with multi-encoding support |
+| **Text-to-Speech** | Android `TextToSpeech` | Native | Offline pronunciation via modular `TtsEngine` |
+| **Sharing** | `share_plus` | `^13.3.1` | Native CSV deck export |
+| **Code Generation** | `build_runner` + `drift_dev` | `^2.15.1` / `^2.31.0` | Type-safe database companion generation |
 
 ---
 
@@ -227,7 +237,7 @@ lib/
 
 ## 🧪 Testing & Verification
 
-Haki maintains a comprehensive automated testing suite covering database operations, SM-2 transitions, CSV edge cases, layout responsiveness, and dark mode toggles:
+Haki maintains an automated test suite (67 unit and widget tests) covering database operations, SM-2 transitions, CSV edge cases, TTS language resolution & engine abstraction, navigation guards, layout responsiveness, and dark mode toggles:
 
 ```bash
 # Run all unit and widget tests
