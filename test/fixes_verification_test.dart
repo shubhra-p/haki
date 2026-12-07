@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:haki/app.dart';
 import 'package:haki/core/database/daos/card_dao.dart';
 import 'package:haki/core/providers/providers.dart';
@@ -811,6 +812,75 @@ void main() {
       expect(studyButtonFinder, findsOneWidget);
       final Text studyTextWidget = tester.widget(find.text('Study'));
       expect(studyTextWidget.style?.color, equals(Colors.white));
+    });
+
+    testWidgets(
+        'StudySessionScreen cross button navigates safely to decks even when opened via go() with empty back stack',
+        (tester) async {
+      final now = DateTime.now();
+      final card = FlashCard(
+        id: 'c1',
+        deckId: 'd-new',
+        word: 'Hola',
+        meaning: 'Hello',
+        reviewStatus: ReviewStatus.newCard,
+        createdAt: now,
+        updatedAt: now,
+      );
+      final deck = Deck(
+        id: 'd-new',
+        name: 'New Deck',
+        sourceLanguage: 'Spanish',
+        targetLanguage: 'English',
+        totalCards: 1,
+        newCards: 1,
+        dueCards: 1,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final router = GoRouter(
+        initialLocation: '/study/d-new',
+        routes: [
+          GoRoute(
+            path: '/decks',
+            builder: (context, state) => const Scaffold(
+              body: Text('Deck Library Root'),
+            ),
+          ),
+          GoRoute(
+            path: '/study/:deckId',
+            builder: (context, state) => StudySessionScreen(
+              deckId: state.pathParameters['deckId']!,
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            cardDaoProvider.overrideWithValue(FakeCardDao([card])),
+            deckByIdProvider('d-new').overrideWith((ref) => Stream.value(deck)),
+            currentStreakProvider.overrideWith((ref) => 1),
+          ],
+          child: MaterialApp.router(
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verify card is open and there is no parent route on the stack
+      expect(find.text('Hola'), findsOneWidget);
+      expect(router.canPop(), isFalse);
+
+      // Tapping the top-right cross button must not throw GoError and navigates to /decks
+      await tester.tap(find.widgetWithIcon(IconButton, Icons.close));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Deck Library Root'), findsOneWidget);
     });
   });
 }

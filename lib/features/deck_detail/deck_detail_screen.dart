@@ -341,7 +341,13 @@ class _DeckDetailScreenState extends ConsumerState<DeckDetailScreen> {
     if (confirmed == true && mounted) {
       await ref.read(deckDaoProvider).deleteDeck(widget.deckId);
       ref.invalidate(allDecksProvider);
-      if (mounted) context.pop();
+      if (mounted) {
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/decks');
+        }
+      }
     }
   }
 

@@ -11,6 +11,7 @@ import '../../core/theme/spacing.dart';
 import '../../core/theme/elevation.dart';
 import '../../core/providers/providers.dart';
 import '../../models/models.dart';
+import '../../services/tts/tts.dart';
 import '../../shared/widgets.dart';
 
 // STUDY HOME SCREEN
@@ -577,6 +578,10 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
     final container = _container;
     if (container == null) return;
 
+    try {
+      container.read(ttsServiceProvider).stop().catchError((_) {});
+    } catch (_) {}
+
     final sessionId = _currentSessionId;
     final totalCount = _sessionRatings.length;
     final correctCount =
@@ -795,6 +800,9 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
         } catch (_) {}
       }
 
+      // Stop any ongoing speech before advancing to the next card
+      ref.read(ttsServiceProvider).stop().catchError((_) {});
+
       // Update state
       if (mounted) {
         setState(() {
@@ -919,7 +927,11 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
                   onPressed: () {
                     final router = GoRouter.of(context);
                     _finalizeSession();
-                    router.pop();
+                    if (router.canPop()) {
+                      router.pop();
+                    } else {
+                      router.go('/decks');
+                    }
                   },
                   child: const Text('Back to Decks'),
                 ),
@@ -987,48 +999,50 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // Reading placement quick toggle
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.all(6),
-                      constraints:
-                          const BoxConstraints(minWidth: 36, minHeight: 36),
-                      icon: Icon(
-                        showReadingOnFront
-                            ? Icons.subtitles_outlined
-                            : Icons.subtitles_off_outlined,
-                        color: showReadingOnFront
-                            ? HakiColors.primary
-                            : HakiColors.secondary,
-                        size: 20,
-                      ),
-                      tooltip: showReadingOnFront
-                          ? 'Readings on Front (tap to hide on front)'
-                          : 'Readings on Back (tap to show on front)',
-                      onPressed: () async {
-                        final next = !showReadingOnFront;
-                        await ref.read(deckDaoProvider).updateDeck(
-                              id: widget.deckId,
-                              showReadingOnFront: next,
-                            );
-                        ref.invalidate(deckByIdProvider(widget.deckId));
-                        ref.invalidate(allDecksProvider);
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                next
-                                    ? 'Readings placed on Card Front'
-                                    : 'Character recognition mode: Readings on Back',
+                    if (!widget.isRevision) ...[
+                      // Reading placement quick toggle
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.all(6),
+                        constraints:
+                            const BoxConstraints(minWidth: 36, minHeight: 36),
+                        icon: Icon(
+                          showReadingOnFront
+                              ? Icons.subtitles_outlined
+                              : Icons.subtitles_off_outlined,
+                          color: showReadingOnFront
+                              ? HakiColors.primary
+                              : HakiColors.secondary,
+                          size: 20,
+                        ),
+                        tooltip: showReadingOnFront
+                            ? 'Readings on Front (tap to hide on front)'
+                            : 'Readings on Back (tap to show on front)',
+                        onPressed: () async {
+                          final next = !showReadingOnFront;
+                          await ref.read(deckDaoProvider).updateDeck(
+                                id: widget.deckId,
+                                showReadingOnFront: next,
+                              );
+                          ref.invalidate(deckByIdProvider(widget.deckId));
+                          ref.invalidate(allDecksProvider);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  next
+                                      ? 'Readings placed on Card Front'
+                                      : 'Character recognition mode: Readings on Back',
+                                ),
+                                duration: const Duration(seconds: 2),
                               ),
-                              duration: const Duration(seconds: 2),
-                            ),
-                          );
-                        }
-                      },
-                    ),
-                    const SizedBox(width: 4),
+                            );
+                          }
+                        },
+                      ),
+                      const SizedBox(width: 4),
+                    ],
                     // Streak pill
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -1074,7 +1088,11 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
                       onPressed: () {
                         final router = GoRouter.of(context);
                         _finalizeSession();
-                        router.pop();
+                        if (router.canPop()) {
+                          router.pop();
+                        } else {
+                          router.go('/decks');
+                        }
                       },
                     ),
                   ],
@@ -1263,7 +1281,7 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
                                 final angle = _flipAnimation.value * math.pi;
                                 return Transform(
                                   transform: Matrix4.identity()
-                                    ..setEntry(3, 2, 0.001) // 3D perspective
+                                    ..setEntry(3, 2, 0.001)
                                     ..rotateY(angle),
                                   alignment: Alignment.center,
                                   child: _isBackVisible
@@ -1274,14 +1292,18 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
                                           child: _buildCardBack(
                                             currentCard,
                                             auraColor,
+                                            deck: deckAsync.valueOrNull,
                                             showReadingOnBack:
                                                 !showReadingOnFront,
+                                            isRevision: widget.isRevision,
                                           ),
                                         )
                                       : _buildCardFront(
                                           currentCard,
                                           auraColor,
+                                          deck: deckAsync.valueOrNull,
                                           showReading: showReadingOnFront,
+                                          isRevision: widget.isRevision,
                                         ),
                                 );
                               },
@@ -1296,7 +1318,7 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
 
               const SizedBox(height: 12),
 
-              // ─── Directional Feedback Indicators ────────────────
+              // ─── Directional Feedback Indicators ─────────
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Row(
@@ -1356,7 +1378,7 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
 
               const SizedBox(height: 12),
 
-              // ─── Bottom 4 Rating Buttons ────────────────────────
+              // ─── Bottom 4 Rating Buttons ────────────────
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Row(
@@ -1493,10 +1515,60 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
     );
   }
 
+  Future<void> _speakCard(FlashCard card, Deck? deck) async {
+    HapticFeedback.lightImpact();
+    final result = await ref.read(ttsServiceProvider).speakCard(
+          card,
+          deck: deck,
+        );
+    if (!result.success && mounted && result.errorMessage != null) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.errorMessage!),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Widget _buildSpeakerButton(FlashCard card, Deck? deck) {
+    final ttsState = ref.watch(ttsStateProvider).valueOrNull ?? TtsState.idle;
+    final isSpeaking = ttsState == TtsState.speaking;
+
+    return GestureDetector(
+      onTap: () => _speakCard(card, deck),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        width: 58,
+        height: 58,
+        decoration: BoxDecoration(
+          color: isSpeaking
+              ? HakiColors.primary.withValues(alpha: 0.16)
+              : HakiColors.primary.withValues(alpha: 0.06),
+          shape: BoxShape.circle,
+          border: isSpeaking
+              ? Border.all(
+                  color: HakiColors.primary.withValues(alpha: 0.45),
+                  width: 1.5,
+                )
+              : null,
+        ),
+        child: Icon(
+          Icons.volume_up_rounded,
+          color: HakiColors.primary,
+          size: 28,
+        ),
+      ),
+    );
+  }
+
   Widget _buildCardFront(
     FlashCard card,
     Color? auraColor, {
+    Deck? deck,
     bool showReading = true,
+    bool isRevision = false,
   }) {
     return Container(
       width: double.infinity,
@@ -1531,82 +1603,78 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
             ],
           ),
 
-          // Center Word & Pronunciation
-          Column(
-            children: [
-              // Speaker button
-              GestureDetector(
-                onTap: () {
-                  HapticFeedback.lightImpact();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Playing pronunciation for "${card.word}"'),
-                      duration: const Duration(seconds: 1),
-                    ),
-                  );
-                },
-                child: Container(
-                  width: 58,
-                  height: 58,
-                  decoration: BoxDecoration(
-                    color: HakiColors.primary.withValues(alpha: 0.06),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.volume_up_rounded,
-                    color: HakiColors.primary,
-                    size: 28,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              // Word
-              Text(
-                card.word,
-                style: HakiTypography.headlineXl.copyWith(
-                  color: HakiColors.textPrimary,
-                  fontWeight: FontWeight.w800,
-                  fontSize: card.word.length > 14 ? 30 : 36,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              if (showReading) ...[
-                const SizedBox(height: 10),
-                _buildReadingDetails(card),
-              ] else if ((card.pronunciation != null &&
-                      card.pronunciation!.isNotEmpty) ||
-                  (card.transliteration != null &&
-                      card.transliteration!.isNotEmpty)) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: HakiColors.surfaceContainerLow,
-                    borderRadius: HakiRadius.fullAll,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.visibility_off_outlined,
-                        size: 13,
-                        color: HakiColors.textDisabled,
+          // Center Word & Pronunciation (or only Source Language in revise mode)
+          Flexible(
+            child: SingleChildScrollView(
+              child: isRevision
+                  ? Text(
+                      card.meaning,
+                      style: HakiTypography.headlineXl.copyWith(
+                        color: HakiColors.textPrimary,
+                        fontWeight: FontWeight.w800,
+                        fontSize: card.meaning.length > 24
+                            ? 24
+                            : (card.meaning.length > 14 ? 30 : 36),
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Readings on back',
-                        style: HakiTypography.labelSm.copyWith(
-                          color: HakiColors.textDisabled,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
+                      textAlign: TextAlign.center,
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Speaker button
+                        _buildSpeakerButton(card, deck),
+                        const SizedBox(height: 20),
+                        // Word
+                        Text(
+                          card.word,
+                          style: HakiTypography.headlineXl.copyWith(
+                            color: HakiColors.textPrimary,
+                            fontWeight: FontWeight.w800,
+                            fontSize: card.word.length > 14 ? 30 : 36,
+                          ),
+                          textAlign: TextAlign.center,
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
+                        if (showReading) ...[
+                          const SizedBox(height: 10),
+                          _buildReadingDetails(card),
+                        ] else if ((card.pronunciation != null &&
+                                card.pronunciation!.isNotEmpty) ||
+                            (card.transliteration != null &&
+                                card.transliteration!.isNotEmpty)) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: HakiColors.surfaceContainerLow,
+                              borderRadius: HakiRadius.fullAll,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.visibility_off_outlined,
+                                  size: 13,
+                                  color: HakiColors.textDisabled,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Readings on back',
+                                  style: HakiTypography.labelSm.copyWith(
+                                    color: HakiColors.textDisabled,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+            ),
           ),
 
           // Flip hint
@@ -1654,8 +1722,14 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
   Widget _buildCardBack(
     FlashCard card,
     Color? auraColor, {
+    Deck? deck,
     bool showReadingOnBack = false,
+    bool isRevision = false,
   }) {
+    final hasReading =
+        (card.pronunciation != null && card.pronunciation!.isNotEmpty) ||
+            (card.transliteration != null && card.transliteration!.isNotEmpty);
+
     return Container(
       width: double.infinity,
       constraints: const BoxConstraints(minHeight: 380, maxHeight: 460),
@@ -1692,7 +1766,9 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
                   borderRadius: HakiRadius.fullAll,
                 ),
                 child: Text(
-                  'TRANSLATION & MEANING',
+                  isRevision
+                      ? 'TARGET & PRONUNCIATION'
+                      : 'TRANSLATION & MEANING',
                   style: HakiTypography.labelSm.copyWith(
                     color: HakiColors.tertiary,
                     fontWeight: FontWeight.bold,
@@ -1702,33 +1778,61 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen>
               ),
             ],
           ),
-          Column(
-            children: [
-              // Word / Character
-              Text(
-                card.word,
-                style: HakiTypography.headlineSm.copyWith(
-                  color: HakiColors.textSecondary,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 12),
-              // Meaning directly below character/word
-              Text(
-                card.meaning,
-                style: HakiTypography.headlineMd.copyWith(
-                  color: HakiColors.textPrimary,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 28,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 14),
-              // Pronunciation & Reading below meaning
-              _buildReadingDetails(card),
-            ],
+          Flexible(
+            child: SingleChildScrollView(
+              child: isRevision
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Speaker button moved to back in revise mode
+                        _buildSpeakerButton(card, deck),
+                        const SizedBox(height: 16),
+                        // Target language word
+                        Text(
+                          card.word,
+                          style: HakiTypography.headlineXl.copyWith(
+                            color: HakiColors.textPrimary,
+                            fontWeight: FontWeight.w800,
+                            fontSize: card.word.length > 14 ? 28 : 34,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        if (hasReading) ...[
+                          const SizedBox(height: 14),
+                          _buildReadingDetails(card),
+                        ],
+                      ],
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Word / Character
+                        Text(
+                          card.word,
+                          style: HakiTypography.headlineSm.copyWith(
+                            color: HakiColors.textSecondary,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 12),
+                        // Meaning directly below character/word
+                        Text(
+                          card.meaning,
+                          style: HakiTypography.headlineMd.copyWith(
+                            color: HakiColors.textPrimary,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 28,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 14),
+                        // Pronunciation & Reading below meaning
+                        _buildReadingDetails(card),
+                      ],
+                    ),
+            ),
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
