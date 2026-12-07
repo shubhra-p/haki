@@ -313,13 +313,106 @@ void main() {
       expect(find.text('Japanese N5 Deck (Revision)'), findsOneWidget);
       expect(find.byIcon(Icons.shuffle), findsAtLeastNWidgets(1));
 
-      // Shows one of the seen cards
+      // Front shows only the source language (meaning) of one of the seen cards
       expect(
         find.byWidgetPredicate(
-          (w) => w is Text && (w.data == 'ReviseMe1' || w.data == 'ReviseMe2'),
+          (w) =>
+              w is Text &&
+              (w.data == 'First Seen Word' || w.data == 'Second Seen Word'),
         ),
         findsOneWidget,
       );
+      expect(find.text('ReviseMe1'), findsNothing);
+      expect(find.text('ReviseMe2'), findsNothing);
+      expect(find.byIcon(Icons.volume_up_rounded), findsNothing);
+    });
+
+    testWidgets(
+        'StudySessionScreen revision mode flips from source-only front to target + pronunciation + speaker back',
+        (WidgetTester tester) async {
+      final now = DateTime.now();
+      final seenCard = FlashCard(
+        id: 'c1',
+        deckId: 'd1',
+        word: '約束',
+        meaning: 'promise',
+        pronunciation: '/yakusoku/',
+        transliteration: 'yakusoku',
+        reviewStatus: ReviewStatus.review,
+        reviewCount: 3,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final deck = Deck(
+        id: 'd1',
+        name: 'Japanese N4',
+        sourceLanguage: 'English',
+        targetLanguage: 'Japanese',
+        showReadingOnFront: true,
+        totalCards: 10,
+        newCards: 9,
+        learningCards: 0,
+        masteredCards: 1,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final fakeCardDao = FakeCardDao(seenCards: [seenCard]);
+      final fakeDeckDao = FakeDeckDao(deck);
+      final fakeReviewDao = FakeReviewDao();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            deckByIdProvider('d1').overrideWith((ref) => Stream.value(deck)),
+            cardsForDeckProvider('d1')
+                .overrideWith((ref) => Stream.value([seenCard])),
+            cardDaoProvider.overrideWithValue(fakeCardDao),
+            deckDaoProvider.overrideWithValue(fakeDeckDao),
+            reviewDaoProvider.overrideWithValue(fakeReviewDao),
+          ],
+          child: const MaterialApp(
+            home: StudySessionScreen(
+              deckId: 'd1',
+              isRevision: true,
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      // Reading placement toggle is hidden in revision mode
+      expect(find.byIcon(Icons.subtitles_outlined), findsNothing);
+      expect(find.byIcon(Icons.subtitles_off_outlined), findsNothing);
+
+      // Front: ONLY source language (meaning); no target word, pronunciation, transliteration, or speaker button
+      expect(find.text('promise'), findsOneWidget);
+      expect(find.text('約束'), findsNothing);
+      expect(find.text('/yakusoku/'), findsNothing);
+      expect(find.text('yakusoku'), findsNothing);
+      expect(find.text('Readings on back'), findsNothing);
+      expect(find.byIcon(Icons.volume_up_rounded), findsNothing);
+
+      // Flip the card to reveal back
+      await tester.tap(find.text('promise'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      // Back: target language, pronunciation, transliteration, and speaker button; source meaning hidden
+      expect(find.text('TARGET & PRONUNCIATION'), findsOneWidget);
+      expect(find.text('約束'), findsOneWidget);
+      expect(find.text('/yakusoku/'), findsOneWidget);
+      expect(find.text('yakusoku'), findsOneWidget);
+      expect(find.byIcon(Icons.volume_up_rounded), findsOneWidget);
+      expect(find.text('promise'), findsNothing);
+
+      // Tapping speaker button on back plays pronunciation snackbar without flipping card
+      await tester.tap(find.byIcon(Icons.volume_up_rounded));
+      await tester.pump();
+      expect(find.text('Playing pronunciation for "約束"'), findsOneWidget);
+      expect(find.text('約束'), findsOneWidget);
     });
 
     testWidgets(
