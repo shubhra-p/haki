@@ -10,6 +10,7 @@ import '../database/daos/card_dao.dart';
 import '../database/daos/review_dao.dart';
 import '../../services/spaced_repetition.dart';
 import '../../services/analytics_calculator.dart';
+import '../../services/tts/tts.dart';
 import '../../models/models.dart';
 
 // Database
@@ -48,6 +49,25 @@ final analyticsProvider = Provider<AnalyticsCalculator>((ref) {
   return const AnalyticsCalculator();
 });
 
+/// Active Text-to-Speech engine (defaults to free Android Native TTS).
+/// Override or switch based on user settings to add Cloud TTS providers later.
+final ttsEngineProvider = Provider<TtsEngine>((ref) {
+  final engine = AndroidNativeTtsEngine();
+  ref.onDispose(engine.dispose);
+  return engine;
+});
+
+/// Modular Text-to-Speech service used across study and revision screens.
+final ttsServiceProvider = Provider<TtsService>((ref) {
+  final engine = ref.watch(ttsEngineProvider);
+  return TtsService(engine: engine);
+});
+
+/// Stream of active Text-to-Speech playback states.
+final ttsStateProvider = StreamProvider<TtsState>((ref) {
+  return ref.watch(ttsServiceProvider).stateStream;
+});
+
 // Deck Providers
 
 /// Watch all decks with stats (reactive stream)
@@ -60,8 +80,21 @@ final deckByIdProvider = StreamProvider.family<Deck?, String>((ref, id) {
   return ref.watch(deckDaoProvider).watchDeckById(id);
 });
 
+/// Search query notifier for deck filtering
+class DeckSearchQueryNotifier extends Notifier<String> {
+  @override
+  String build() => '';
+
+  @override
+  set state(String value) => super.state = value;
+  void setQuery(String value) => state = value;
+}
+
 /// Search query for deck filtering
-final deckSearchQueryProvider = StateProvider<String>((ref) => '');
+final deckSearchQueryProvider =
+    NotifierProvider<DeckSearchQueryNotifier, String>(
+  DeckSearchQueryNotifier.new,
+);
 
 /// Filtered decks based on search query
 final filteredDecksProvider = Provider<AsyncValue<List<Deck>>>((ref) {
@@ -155,10 +188,12 @@ final needsAttentionCardsProvider = FutureProvider<List<FlashCard>>((ref) {
 // Theme Mode Provider
 
 /// Manages and persists application theme mode (System, Light, Dark).
-class ThemeModeNotifier extends StateNotifier<ThemeMode> {
-  ThemeModeNotifier() : super(ThemeMode.system) {
+class ThemeModeNotifier extends Notifier<ThemeMode> {
+  @override
+  ThemeMode build() {
     _syncHakiColors(ThemeMode.system);
     _loadSavedTheme();
+    return ThemeMode.system;
   }
 
   static void _syncHakiColors(ThemeMode mode) {
@@ -233,6 +268,4 @@ class ThemeModeNotifier extends StateNotifier<ThemeMode> {
 
 /// Theme Mode Provider
 final themeModeProvider =
-    StateNotifierProvider<ThemeModeNotifier, ThemeMode>((ref) {
-  return ThemeModeNotifier();
-});
+    NotifierProvider<ThemeModeNotifier, ThemeMode>(ThemeModeNotifier.new);

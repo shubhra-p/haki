@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:haki/app.dart';
 import 'package:haki/core/database/daos/card_dao.dart';
 import 'package:haki/core/providers/providers.dart';
@@ -385,12 +386,14 @@ void main() {
         expect(
           meaningPos < pronunciationPos,
           isTrue,
-          reason: 'Meaning must appear directly below character/word, before pronunciation on card back',
+          reason:
+              'Meaning must appear directly below character/word, before pronunciation on card back',
         );
         expect(
           pronunciationPos < transliterationPos,
           isTrue,
-          reason: 'Pronunciation must appear before transliteration/reading on card back',
+          reason:
+              'Pronunciation must appear before transliteration/reading on card back',
         );
 
         await tester.pumpWidget(const SizedBox());
@@ -456,7 +459,8 @@ void main() {
 
         final longNamedDeck = Deck(
           id: 'deck-long-name',
-          name: 'Japanese Advanced JLPT N1 Comprehensive Master Vocabulary Deck With Very Long Title',
+          name:
+              'Japanese Advanced JLPT N1 Comprehensive Master Vocabulary Deck With Very Long Title',
           sourceLanguage: 'Japanese',
           targetLanguage: 'English',
           showReadingOnFront: true,
@@ -523,7 +527,8 @@ void main() {
           deckId: 'deck-10',
           word: 'Supercalifragilisticexpialidocious',
           pronunciation: 'soo-per-kal-uh-fraj-uh-lis-tik-ek-spee-al-i-doh-shus',
-          meaning: 'Extraordinarily good; wonderful with extremely long explanation',
+          meaning:
+              'Extraordinarily good; wonderful with extremely long explanation',
           intervalDays: 1,
           easeFactor: 1.3,
           incorrectCount: 5,
@@ -744,7 +749,9 @@ void main() {
       expect(container.read(themeModeProvider) != ThemeMode.system, isTrue);
     });
 
-    test('HakiColors darkOnPrimary and darkTextInverse provide high contrast white text', () {
+    test(
+        'HakiColors darkOnPrimary and darkTextInverse provide high contrast white text',
+        () {
       HakiColors.setDarkMode(true);
       expect(HakiColors.textInverse, equals(Colors.white));
       expect(HakiColors.onPrimary, equals(Colors.white));
@@ -806,8 +813,74 @@ void main() {
       final Text studyTextWidget = tester.widget(find.text('Study'));
       expect(studyTextWidget.style?.color, equals(Colors.white));
     });
+
+    testWidgets(
+        'StudySessionScreen cross button navigates safely to decks even when opened via go() with empty back stack',
+        (tester) async {
+      final now = DateTime.now();
+      final card = FlashCard(
+        id: 'c1',
+        deckId: 'd-new',
+        word: 'Hola',
+        meaning: 'Hello',
+        reviewStatus: ReviewStatus.newCard,
+        createdAt: now,
+        updatedAt: now,
+      );
+      final deck = Deck(
+        id: 'd-new',
+        name: 'New Deck',
+        sourceLanguage: 'Spanish',
+        targetLanguage: 'English',
+        totalCards: 1,
+        newCards: 1,
+        dueCards: 1,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final router = GoRouter(
+        initialLocation: '/study/d-new',
+        routes: [
+          GoRoute(
+            path: '/decks',
+            builder: (context, state) => const Scaffold(
+              body: Text('Deck Library Root'),
+            ),
+          ),
+          GoRoute(
+            path: '/study/:deckId',
+            builder: (context, state) => StudySessionScreen(
+              deckId: state.pathParameters['deckId']!,
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            cardDaoProvider.overrideWithValue(FakeCardDao([card])),
+            deckByIdProvider('d-new').overrideWith((ref) => Stream.value(deck)),
+            currentStreakProvider.overrideWith((ref) => 1),
+          ],
+          child: MaterialApp.router(
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verify card is open and there is no parent route on the stack
+      expect(find.text('Hola'), findsOneWidget);
+      expect(router.canPop(), isFalse);
+
+      // Tapping the top-right cross button must not throw GoError and navigates to /decks
+      await tester.tap(find.widgetWithIcon(IconButton, Icons.close));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Deck Library Root'), findsOneWidget);
+    });
   });
 }
-
-
-

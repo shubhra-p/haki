@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,47 @@ import 'package:haki/features/deck_detail/deck_detail_screen.dart';
 import 'package:haki/features/deck_library/deck_library_screen.dart';
 import 'package:haki/features/study/study_screen.dart';
 import 'package:haki/models/models.dart';
+import 'package:haki/services/tts/tts.dart';
+
+class FakeTtsEngine implements TtsEngine {
+  final List<TtsRequest> spokenRequests = [];
+  TtsSpeakResult nextResult = const TtsSpeakResult.ok();
+  final StreamController<TtsState> _stateController =
+      StreamController<TtsState>.broadcast();
+
+  @override
+  String get engineId => 'fake_tts';
+
+  @override
+  String get displayName => 'Fake TTS';
+
+  @override
+  Stream<TtsState> get stateStream => _stateController.stream;
+
+  @override
+  Future<TtsSpeakResult> speak(TtsRequest request) async {
+    spokenRequests.add(request);
+    if (nextResult.success) {
+      _stateController.add(TtsState.speaking);
+    }
+    return nextResult;
+  }
+
+  @override
+  Future<void> stop() async {
+    if (!_stateController.isClosed) {
+      _stateController.add(TtsState.idle);
+    }
+  }
+
+  @override
+  Future<bool> isLanguageAvailable(String languageTag) async => true;
+
+  @override
+  Future<void> dispose() async {
+    await _stateController.close();
+  }
+}
 
 class FakeCardDao implements CardDao {
   final List<FlashCard> cards;
@@ -154,7 +196,8 @@ void main() {
       expect(freshDeck.hasSeenCards, isFalse);
     });
 
-    test('Randomization shuffles order of seen cards with elements preserved', () {
+    test('Randomization shuffles order of seen cards with elements preserved',
+        () {
       final cards = List.generate(
         20,
         (i) => FlashCard(
@@ -186,7 +229,9 @@ void main() {
       expect(shuffledIds2, isNot(equals(shuffledIds1)));
     });
 
-    test('Seen cards filter logic includes learning, review, and mastered, excluding new cards', () {
+    test(
+        'Seen cards filter logic includes learning, review, and mastered, excluding new cards',
+        () {
       final now = DateTime.now();
       final cardNew = FlashCard(
         id: 'c1',
@@ -245,7 +290,8 @@ void main() {
   });
 
   group('Revision UI and Navigation Widget Tests', () {
-    testWidgets('StudySessionScreen displays Revision top bar pill and seen card in revision mode',
+    testWidgets(
+        'StudySessionScreen displays Revision top bar pill and seen card in revision mode',
         (WidgetTester tester) async {
       final now = DateTime.now();
       final seenCard1 = FlashCard(
@@ -309,16 +355,123 @@ void main() {
       expect(find.text('Japanese N5 Deck (Revision)'), findsOneWidget);
       expect(find.byIcon(Icons.shuffle), findsAtLeastNWidgets(1));
 
-      // Shows one of the seen cards
+      // Front shows only the source language (meaning) of one of the seen cards
       expect(
         find.byWidgetPredicate(
-          (w) => w is Text && (w.data == 'ReviseMe1' || w.data == 'ReviseMe2'),
+          (w) =>
+              w is Text &&
+              (w.data == 'First Seen Word' || w.data == 'Second Seen Word'),
         ),
         findsOneWidget,
       );
+      expect(find.text('ReviseMe1'), findsNothing);
+      expect(find.text('ReviseMe2'), findsNothing);
+      expect(find.byIcon(Icons.volume_up_rounded), findsNothing);
     });
 
-    testWidgets('StudySessionScreen displays empty state when deck has 0 seen cards in revision mode',
+    testWidgets(
+        'StudySessionScreen revision mode flips from source-only front to target + pronunciation + speaker back',
+        (WidgetTester tester) async {
+      final now = DateTime.now();
+      final seenCard = FlashCard(
+        id: 'c1',
+        deckId: 'd1',
+        word: '約束',
+        meaning: 'promise',
+        pronunciation: '/yakusoku/',
+        transliteration: 'yakusoku',
+        reviewStatus: ReviewStatus.review,
+        reviewCount: 3,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final deck = Deck(
+        id: 'd1',
+        name: 'Japanese N4',
+        sourceLanguage: 'English',
+        targetLanguage: 'Japanese',
+        showReadingOnFront: true,
+        totalCards: 10,
+        newCards: 9,
+        learningCards: 0,
+        masteredCards: 1,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final fakeCardDao = FakeCardDao(seenCards: [seenCard]);
+      final fakeDeckDao = FakeDeckDao(deck);
+      final fakeReviewDao = FakeReviewDao();
+      final fakeTtsEngine = FakeTtsEngine();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            deckByIdProvider('d1').overrideWith((ref) => Stream.value(deck)),
+            cardsForDeckProvider('d1')
+                .overrideWith((ref) => Stream.value([seenCard])),
+            cardDaoProvider.overrideWithValue(fakeCardDao),
+            deckDaoProvider.overrideWithValue(fakeDeckDao),
+            reviewDaoProvider.overrideWithValue(fakeReviewDao),
+            ttsEngineProvider.overrideWithValue(fakeTtsEngine),
+          ],
+          child: const MaterialApp(
+            home: StudySessionScreen(
+              deckId: 'd1',
+              isRevision: true,
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      // Reading placement toggle is hidden in revision mode
+      expect(find.byIcon(Icons.subtitles_outlined), findsNothing);
+      expect(find.byIcon(Icons.subtitles_off_outlined), findsNothing);
+
+      // Front: ONLY source language (meaning); no target word, pronunciation, transliteration, or speaker button
+      expect(find.text('promise'), findsOneWidget);
+      expect(find.text('約束'), findsNothing);
+      expect(find.text('/yakusoku/'), findsNothing);
+      expect(find.text('yakusoku'), findsNothing);
+      expect(find.text('Readings on back'), findsNothing);
+      expect(find.byIcon(Icons.volume_up_rounded), findsNothing);
+
+      // Flip the card to reveal back
+      await tester.tap(find.text('promise'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      // Back: target language, pronunciation, transliteration, and speaker button; source meaning hidden
+      expect(find.text('TARGET & PRONUNCIATION'), findsOneWidget);
+      expect(find.text('約束'), findsOneWidget);
+      expect(find.text('/yakusoku/'), findsOneWidget);
+      expect(find.text('yakusoku'), findsOneWidget);
+      expect(find.byIcon(Icons.volume_up_rounded), findsOneWidget);
+      expect(find.text('promise'), findsNothing);
+
+      // Tapping speaker button on back triggers real TTS synthesis without flipping card
+      await tester.tap(find.byIcon(Icons.volume_up_rounded));
+      await tester.pump();
+      expect(fakeTtsEngine.spokenRequests, hasLength(1));
+      expect(fakeTtsEngine.spokenRequests.single.text, equals('約束'));
+      expect(fakeTtsEngine.spokenRequests.single.languageTag, equals('ja-JP'));
+      expect(find.text('約束'), findsOneWidget);
+
+      // Failure result surfaces helpful feedback snackbar
+      fakeTtsEngine.nextResult = const TtsSpeakResult.failure(
+        TtsErrorCode.languageMissingData,
+        'Voice data missing',
+      );
+      await tester.tap(find.byIcon(Icons.volume_up_rounded));
+      await tester.pump();
+      expect(find.text('Voice data missing'), findsOneWidget);
+    });
+
+    testWidgets(
+        'StudySessionScreen displays empty state when deck has 0 seen cards in revision mode',
         (WidgetTester tester) async {
       final now = DateTime.now();
       final deck = Deck(
@@ -365,7 +518,8 @@ void main() {
       expect(find.text('Back to Decks'), findsOneWidget);
     });
 
-    testWidgets('DeckDetailScreen renders Revise Seen button and Study button in stats header',
+    testWidgets(
+        'DeckDetailScreen renders Revise Seen button and Study button in stats header',
         (WidgetTester tester) async {
       final now = DateTime.now();
       final deck = Deck(
@@ -405,7 +559,8 @@ void main() {
       expect(find.byIcon(Icons.shuffle), findsAtLeastNWidgets(1));
     });
 
-    testWidgets('DeckLibraryScreen deck card displays Revise Seen button and seen count',
+    testWidgets(
+        'DeckLibraryScreen deck card displays Revise Seen button and seen count',
         (WidgetTester tester) async {
       final now = DateTime.now();
       final deck = Deck(
@@ -445,7 +600,8 @@ void main() {
       expect(find.text('Study Now'), findsOneWidget);
     });
 
-    testWidgets('StudyHomeScreen _StudyDeckTile displays shuffle revise button when deck has seen cards',
+    testWidgets(
+        'StudyHomeScreen _StudyDeckTile displays shuffle revise button when deck has seen cards',
         (WidgetTester tester) async {
       final now = DateTime.now();
       final deckWithSeen = Deck(
@@ -465,7 +621,8 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            allDecksProvider.overrideWith((ref) => Stream.value([deckWithSeen])),
+            allDecksProvider
+                .overrideWith((ref) => Stream.value([deckWithSeen])),
             totalDueCardsProvider.overrideWith((ref) => Future.value(0)),
             currentStreakProvider.overrideWith((ref) => Future.value(5)),
             deckDaoProvider.overrideWithValue(fakeDeckDao),
